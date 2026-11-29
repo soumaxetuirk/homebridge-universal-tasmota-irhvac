@@ -1,3 +1,11 @@
+v3.0.0
+
+Added
+* Native Matter bridge with one air-conditioner endpoint per configured HVAC device.
+* Matter controls for power, mode, cooling setpoint, current temperature, fan speed, vertical swing, and eco mode.
+
+---
+
 v2.1.2
 
 added

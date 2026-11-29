@@ -7,11 +7,14 @@ export declare class UniversalTasmotaPlatform implements DynamicPlatformPlugin {
     readonly Service: typeof Service;
     readonly Characteristic: typeof Characteristic;
     private client?;
+    private accessories;
     private weatherTemp;
     private lastWeatherFetch;
+    private matterBridge?;
     constructor(log: Logger, config: PlatformConfig, api: API);
     private initMQTT;
     configureAccessory(accessory: PlatformAccessory): void;
     private updateWeatherAndPush;
-    discoverDevices(): void;
+    private discoverDevices;
+    private syncMatterForService;
 }

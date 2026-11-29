@@ -15,6 +15,7 @@ It also displays weather-based temperature using Open-Meteo so HomeKit can show 
 # ✨ Features
 
 - ❄️ Native HomeKit HeaterCooler support
+- 🏠 Native Matter air-conditioner bridge support
 - 🀞  Sync status with Physical IR remote
 - 🌡️ Weather-based or Sensor based current temperature display
 - 🌀 Fan speed control
@@ -55,6 +56,13 @@ Add the following to your Homebridge `config.json`:
     "username": "mqtt_user",
     "password": "mqtt_password",
     "topicPublish": "cmnd/devicename/IRHVAC"
+  },
+
+  "matter": {
+    "enabled": true,
+    "port": 5540,
+    "passcode": 20202021,
+    "discriminator": 3840
   },
 
   "latitude": 60.7128,
@@ -169,6 +177,25 @@ The plugin exposes the following HomeKit characteristics:
 | RotationSpeed | Fan speed |
 | SwingMode | Swing control |
 | LockPhysicalControls | Eco mode toggle |
+
+---
+
+# Matter Setup
+
+Matter is enabled by default. The plugin creates one Matter bridge containing a Room Air Conditioner endpoint for each configured HVAC device. Pair the bridge with your Matter controller using the setup code or QR code printed during Homebridge startup. Matter pairing data is saved in Homebridge's storage folder and remains available after restarts.
+
+The Matter endpoint supports power, Off/Cool/Auto mode, target cooling temperature, current temperature, fan speed, vertical swing, and eco mode. Fan speed maps to the AC's discrete Low/Medium/High/Auto settings. Auto fan mode has no measured speed from the Tasmota IRHVAC state, so Matter reports an estimated current speed.
+
+Vertical swing uses the Matter Fan Control Rocking feature. Eco mode uses a Mode Select cluster on the same air-conditioner endpoint, with Standard and Eco choices. Eco is not defined by the linked HVAC guide as a dedicated Matter attribute, so controllers may show it as a generic mode selector.
+
+| Matter option | Default | Description |
+|--------------|---------|-------------|
+| `enabled` | `true` | Set to `false` to disable Matter |
+| `port` | `5540` | Matter operational UDP port; choose another port if it is already in use |
+| `passcode` | `20202021` | Matter setup passcode |
+| `discriminator` | `3840` | Matter setup discriminator |
+
+The default vendor and product identifiers are development identifiers. The Matter.js implementation is not CSA certified, so compatible controllers may show this bridge as an uncertified test device.
 
 --
 ## Target State Mapping

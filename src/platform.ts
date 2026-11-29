@@ -8,6 +8,7 @@ import {
 } from 'homebridge';
 import type { PlatformAccessory } from 'homebridge';
 import mqtt, { MqttClient } from 'mqtt';
+import { MatterBridge, type MatterHvacDevice, type MatterOptions } from './matter.js';
 
 type OpenMeteoResponse = {
   current?: {
@@ -24,6 +25,7 @@ export class UniversalTasmotaPlatform implements DynamicPlatformPlugin {
   private accessories: PlatformAccessory[] = [];
   private weatherTemp = 24;
   private lastWeatherFetch = 0;
+  private matterBridge?: MatterBridge;
 
   constructor(
     public readonly log: Logger,
@@ -42,7 +44,15 @@ if (!this.config.devices || !Array.isArray(this.config.devices) || this.config.d
 
     this.api.on('didFinishLaunching', () => {
       this.log.info('IRHVAC platform ready');
-      this.discoverDevices();
+      void this.discoverDevices().catch((error) => {
+        this.log.error(`Platform discovery failed: ${String(error)}`);
+      });
+    });
+
+    this.api.on('shutdown', () => {
+      void this.matterBridge?.stop().catch((error) => {
+        this.log.error(`Matter bridge shutdown failed: ${String(error)}`);
+      });
     });
   }
 
@@ -181,6 +191,10 @@ state.swing =
   hvac.SwingV === 'On'
     ? this.Characteristic.SwingMode.SWING_ENABLED
     : this.Characteristic.SwingMode.SWING_DISABLED;
+if (hvac.Econo === 'On' || hvac.Econo === 'Off') {
+  state.econo = hvac.Econo === 'On';
+}
+      void this.syncMatterForService(service);
       // POWER
       service.updateCharacteristic(
         this.Characteristic.Active,
@@ -256,6 +270,13 @@ state.swing =
           : this.Characteristic.SwingMode.SWING_DISABLED
       );
 
+      service.updateCharacteristic(
+        this.Characteristic.LockPhysicalControls,
+        state.econo
+          ? this.Characteristic.LockPhysicalControls.CONTROL_LOCK_ENABLED
+          : this.Characteristic.LockPhysicalControls.CONTROL_LOCK_DISABLED,
+      );
+
       continue;
     }
 
@@ -288,6 +309,7 @@ state.swing =
       this.Characteristic.CurrentTemperature,
       temp
     );
+    void this.syncMatterForService(service);
 
     this.log.info(
       `${device.name} sensor temp updated: ${temp}°C`
@@ -362,6 +384,7 @@ state.swing =
           this.Characteristic.CurrentTemperature,
           this.weatherTemp
         );
+        void this.syncMatterForService(service);
 
         this.log.debug('WEATHER: characteristic updated');
       }
@@ -377,12 +400,14 @@ state.swing =
   // -------------------------
   // DEVICE DISCOVERY
   // -------------------------
-  discoverDevices() {
+  private async discoverDevices() {
 
     const devices = this.config.devices || [];
 
     const irTopic =
       this.config.mqtt?.topicPublish || 'cmnd/Dressing_table/IRHVAC';
+
+    const matterDevices: MatterHvacDevice[] = [];
 
     for (const device of devices) {
 
@@ -430,6 +455,17 @@ if (!service) {
         currentTemp: undefined as number | undefined,
       };
 (service as any).__state = state;
+      const syncMatter = () => {
+        void this.matterBridge?.sync(device.name, {
+          power: state.power,
+          mode: state.mode === this.Characteristic.TargetHeaterCoolerState.AUTO ? 'auto' : 'cool',
+          temp: state.temp,
+        fan: state.fan,
+        swing: state.swing === this.Characteristic.SwingMode.SWING_ENABLED,
+        eco: state.econo,
+          currentTemp: (service as any).__currentTemp ?? this.weatherTemp,
+        });
+      };
       this.updateWeatherAndPush(service);
 
 if (device.temperatureTopic && this.client) {
@@ -556,6 +592,7 @@ const payload = {
 
           state.power = value === this.Characteristic.Active.ACTIVE;
 
+          syncMatter();
           sendIR();
         });
 
@@ -567,6 +604,7 @@ const payload = {
           this.log.debug(`HK Mode SET: ${value}`);
 
           state.mode = value as number;
+          syncMatter();
           sendIR();
         });
       // CURRENT HVAC STATE
@@ -622,6 +660,7 @@ service.getCharacteristic(this.Characteristic.CoolingThresholdTemperature)
 
     state.temp = temp;
 
+    syncMatter();
     sendIR();
   });
 // HEATING TARGET TEMP
@@ -647,6 +686,7 @@ service.getCharacteristic(this.Characteristic.HeatingThresholdTemperature)
 
     state.temp = temp;
 
+    syncMatter();
     sendIR();
   });
       // FAN
@@ -657,6 +697,7 @@ service.getCharacteristic(this.Characteristic.HeatingThresholdTemperature)
           this.log.debug(`HK Fan SET: ${value}`);
 
           state.fan = value as number;
+          syncMatter();
           sendIR();
         });
 
@@ -668,6 +709,7 @@ service.getCharacteristic(this.Characteristic.HeatingThresholdTemperature)
           this.log.debug(`HK Swing SET: ${value}`);
 
           state.swing = value as number;
+          syncMatter();
           sendIR();
         });
 
@@ -683,10 +725,115 @@ service.getCharacteristic(this.Characteristic.HeatingThresholdTemperature)
           state.econo =
             value === this.Characteristic.LockPhysicalControls.CONTROL_LOCK_ENABLED;
 
+          syncMatter();
           sendIR();
         });
 
       this.log.debug(`Device added: ${device.name}`);
+
+      matterDevices.push({
+        name: device.name,
+        manufacturer: device.manufacturer || 'Tasmota',
+        model: device.model || '1',
+        serial: device.serial || '000',
+        version: device.version || '1.0',
+        state: {
+          power: state.power,
+          mode: state.mode === this.Characteristic.TargetHeaterCoolerState.AUTO ? 'auto' : 'cool',
+          temp: state.temp,
+          fan: state.fan,
+          swing: state.swing === this.Characteristic.SwingMode.SWING_ENABLED,
+          eco: state.econo,
+          currentTemp: (service as any).__currentTemp ?? this.weatherTemp,
+        },
+        onControl: (change) => {
+          let changed = false;
+          if (typeof change.power === 'boolean' && state.power !== change.power) {
+            state.power = change.power;
+            service.updateCharacteristic(
+              this.Characteristic.Active,
+              change.power ? this.Characteristic.Active.ACTIVE : this.Characteristic.Active.INACTIVE,
+            );
+            changed = true;
+          }
+          if (change.mode) {
+            const nextMode = change.mode === 'auto'
+              ? this.Characteristic.TargetHeaterCoolerState.AUTO
+              : this.Characteristic.TargetHeaterCoolerState.COOL;
+            if (state.mode !== nextMode) {
+              state.mode = nextMode;
+              service.updateCharacteristic(this.Characteristic.TargetHeaterCoolerState, nextMode);
+              changed = true;
+            }
+          }
+          if (typeof change.temp === 'number' && state.temp !== change.temp) {
+            state.temp = change.temp;
+            service.updateCharacteristic(this.Characteristic.CoolingThresholdTemperature, change.temp);
+            service.updateCharacteristic(this.Characteristic.HeatingThresholdTemperature, change.temp);
+            changed = true;
+          }
+          if (typeof change.fan === 'number' && state.fan !== change.fan) {
+            state.fan = change.fan;
+            service.updateCharacteristic(this.Characteristic.RotationSpeed, change.fan);
+            changed = true;
+          }
+          if (typeof change.swing === 'boolean') {
+            const swing = change.swing
+              ? this.Characteristic.SwingMode.SWING_ENABLED
+              : this.Characteristic.SwingMode.SWING_DISABLED;
+            if (state.swing !== swing) {
+              state.swing = swing;
+              service.updateCharacteristic(this.Characteristic.SwingMode, swing);
+              changed = true;
+            }
+          }
+          if (typeof change.eco === 'boolean' && state.econo !== change.eco) {
+            state.econo = change.eco;
+            service.updateCharacteristic(
+              this.Characteristic.LockPhysicalControls,
+              change.eco
+                ? this.Characteristic.LockPhysicalControls.CONTROL_LOCK_ENABLED
+                : this.Characteristic.LockPhysicalControls.CONTROL_LOCK_DISABLED,
+            );
+            changed = true;
+          }
+          if (changed) {
+            syncMatter();
+            sendIR();
+          }
+        },
+      });
     }
+
+    const matterOptions = (this.config.matter || {}) as MatterOptions;
+    if (matterOptions.enabled !== false) {
+      this.matterBridge = new MatterBridge(this.log, this.api.user.storagePath(), matterOptions);
+      await this.matterBridge.start(matterDevices);
+      for (const matterDevice of matterDevices) {
+        await this.matterBridge.sync(matterDevice.name, matterDevice.state);
+      }
+    }
+  }
+
+  private async syncMatterForService(service: Service) {
+    const state = (service as any).__state;
+    if (!state) {
+      return;
+    }
+    const accessory = this.accessories.find(
+      (candidate) => candidate.getService(this.Service.HeaterCooler) === service,
+    );
+    if (!accessory) {
+      return;
+    }
+    await this.matterBridge?.sync(accessory.displayName, {
+      power: state.power,
+      mode: state.mode === this.Characteristic.TargetHeaterCoolerState.AUTO ? 'auto' : 'cool',
+      temp: state.temp,
+      fan: state.fan,
+      swing: state.swing === this.Characteristic.SwingMode.SWING_ENABLED,
+      eco: state.econo,
+      currentTemp: (service as any).__currentTemp ?? this.weatherTemp,
+    });
   }
 }

@@ -50,6 +50,40 @@
         }
       },
 
+      "matter": {
+        "type": "object",
+        "title": "Matter Bridge",
+        "description": "Expose the configured HVAC devices as native Matter air conditioners",
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enable Matter",
+            "default": true
+          },
+          "port": {
+            "type": "integer",
+            "title": "Matter Port",
+            "default": 5540,
+            "minimum": 1,
+            "maximum": 65535
+          },
+          "passcode": {
+            "type": "integer",
+            "title": "Matter Setup Passcode",
+            "default": 20202021,
+            "minimum": 1,
+            "maximum": 99999998
+          },
+          "discriminator": {
+            "type": "integer",
+            "title": "Matter Discriminator",
+            "default": 3840,
+            "minimum": 0,
+            "maximum": 4095
+          }
+        }
+      },
+
       "devices": {
         "type": "array",
         "title": "HVAC Devices",

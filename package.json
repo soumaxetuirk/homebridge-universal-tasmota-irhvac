@@ -2,8 +2,8 @@
   "name": "homebridge-universal-tasmota-irhvac",
   "displayName": "Universal Tasmota IR HVAC",
   "type": "module",
-  "version": "2.1.1",
-  "description": "Homebridge plugin for Tasmota IR HVAC via MQTT",
+  "version": "3.0.0",
+  "description": "Homebridge plugin for Tasmota IR HVAC via MQTT with Matter support",
   "author": "Soum Axetuirk",
   "license": "GPL-3.0",
   "homepage": "https://github.com/soumaxetuirk/homebridge-universal-tasmota-irhvac#readme",
@@ -20,11 +20,13 @@
     "mqtt",
     "ir",
     "hvac",
-    "homekit"
+    "homekit",
+    "matter"
   ],
   "funding": {
-  "type" : "paypal",
-  "url" : "https://paypal.me/fixyourpc",
+    "type": "paypal",
+    "url": "https://paypal.me/fixyourpc"
+  },
   "main": "dist/index.js",
   "engines": {
     "node": "^20.18.0 || ^22.10.0 || ^24.0.0",
@@ -37,6 +39,7 @@
     "prepublishOnly": "npm run build"
   },
   "dependencies": {
+    "@matter/main": "^0.18.1",
     "mqtt": "^5.10.0"
   },
   "devDependencies": {
